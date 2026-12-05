@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ポケモン5文字ワードル対戦</title>
-<link rel="stylesheet" href="style.css?v=20261206d">
+<link rel="stylesheet" href="style.css?v=20261206h">
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 </head>
@@ -14,7 +14,7 @@
 <section id="lobby" class="screen">
   <div class="card lobby-card">
     <h1>ポケモン5文字ワードル対戦</h1>
-    <p class="sub">全員で同じ盤面を見て、同じ5文字のポケモンを当てる。先に5ポイントで優勝。</p>
+    <p class="sub">全員で同じ盤面を見て、同じ5文字のポケモンを順番に当てる。協力モード（既定）と対戦モード。</p>
     <label class="name-row">名前 <input id="nameInput" maxlength="12" placeholder="なまえ"></label>
     <div class="lobby-buttons">
       <button id="btnCreate" class="big green">部屋を作る</button>
@@ -54,6 +54,8 @@
       <button id="btnLocalAdd">追加</button>
     </div>
     <div id="settings" class="settings">
+      <label>モード <select id="setMode"></select></label>
+      <label>問題数 <select id="setRounds"></select></label>
       <label>優勝ポイント <select id="setTarget"></select></label>
       <label>1問の回答回数（全員合計） <select id="setMax"></select></label>
       <div class="gens"><span>出題する世代</span><span id="setGens"></span></div>
@@ -68,6 +70,7 @@
     <div id="inputArea" class="input-area">
       <div class="input-row">
         <input id="guessInput" autocomplete="off" placeholder="ポケモン名（ひらがなでも可）">
+        <button id="btnMic" type="button" title="声でポケモン名を入れる">🎤 音声</button>
         <button id="btnGuess" class="green">回答</button>
         <button id="btnPass" class="gray">パス</button>
       </div>
@@ -80,7 +83,7 @@
 <div id="rulesDlg" class="dlg hidden"><div class="card"><h2>ルール</h2><ul id="rulesList2"></ul><button id="btnRulesClose">閉じる</button></div></div>
 <div id="toast" class="toast hidden"></div>
 
-<script src="names.js?v=20261206d"></script>
-<script src="app.js?v=20261206d"></script>
+<script src="names.js?v=20261206h"></script>
+<script src="app.js?v=20261206h"></script>
 </body>
 </html>

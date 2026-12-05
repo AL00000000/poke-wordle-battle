@@ -126,3 +126,5 @@ input, select { font: inherit; padding: 7px 10px; border: 1px solid var(--line);
 .invite { margin: 10px 0; padding: 10px; background: #eef4ff; border-radius: 10px; }
 .invite-row { display: flex; gap: 6px; }
 .invite-row input { flex: 1; min-width: 0; font-size: .9rem; }
+
+#btnMic.on { background: #c0392b; color: #fff; border-color: #c0392b; }
