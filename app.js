@@ -667,28 +667,17 @@
     $("#inputArea").classList.toggle("disabled", !can);
     $("#inputArea").classList.toggle("hidden", s.phase !== "play");
     $("#guessInput").disabled = !can; $("#btnGuess").disabled = !can; $("#btnMic").disabled = !can; $("#btnPass").disabled = !can;
-    if (!can) { $("#guessInput").value = ""; $("#cands").innerHTML = ""; }
+    if (!can) $("#guessInput").value = "";
     $("#guessInput").placeholder = can ? (mode === "local" ? `${s.players[s.order[s.turn]]?.name} さん：ポケモン名（ひらがな可）` : "ポケモン名（ひらがなでも可）") : "ほかの人の番です";
     const st = letterStates(s);
     $("#kbd").querySelectorAll("[data-k]").forEach((b) => { b.classList.remove("g", "y", "b"); if (st[b.dataset.k]) b.classList.add(st[b.dataset.k]); });
-    if (can) renderCands();
   }
-  function renderCands() {
-    const q = toKata($("#guessInput").value), el = $("#cands");
-    if (!q) { el.innerHTML = ""; return; }
-    const used = new Set(state.guesses.map((g) => g.word));
-    let hits = NAMES.map((x) => x[1]).filter((w) => w.startsWith(q));
-    if (hits.length < 12) hits = hits.concat(NAMES.map((x) => x[1]).filter((w) => !w.startsWith(q) && w.includes(q)));
-    el.innerHTML = hits.slice(0, 24).map((w) => `<button class="cand ${used.has(w) ? "used" : ""}" data-w="${w}">${w}</button>`).join("") + (hits.length > 24 ? `<span class="more">ほか${hits.length - 24}件</span>` : "") +
-      (!hits.length ? `<span class="more">該当なし</span>` : "");
-    el.querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { $("#guessInput").value = b.dataset.w; onInputChange(); $("#guessInput").focus(); }));
-  }
-  function onInputChange() { updateDraft(); renderCands(); }
+  function onInputChange() { updateDraft(); }
   function submit() {
     if (!canInput()) return;
     const w = $("#guessInput").value;
     const r = act({ type: "guess", word: w });
-    if (r.ok) { $("#guessInput").value = ""; $("#cands").innerHTML = ""; }
+    if (r.ok) $("#guessInput").value = "";
   }
 
   // ---------- 音声入力 ----------
@@ -734,10 +723,6 @@
       const [w, d] = best[0];
       if (d > 2) { toast(`「${heard[0]}」に近い名前が見つかりませんでした`); return; }
       $("#guessInput").value = w; onInputChange();
-      // 候補が並んだときのために近い名前もチップで出す
-      const used = new Set(state.guesses.map((g) => g.word));
-      $("#cands").innerHTML = `<span class="more">聞き取り「${esc(heard[0])}」→</span>` + best.filter(([, x]) => x <= 2).map(([x]) => `<button class="cand ${used.has(x) ? "used" : ""}" data-w="${x}">${x}</button>`).join("");
-      $("#cands").querySelectorAll("[data-w]").forEach((b) => (b.onclick = () => { $("#guessInput").value = b.dataset.w; updateDraft(); }));
       toast(`「${w}」を入れました。合っていれば「回答」`);
     };
     rec.onerror = (e) => { if (e.error === "not-allowed") toast("マイクの使用が許可されていません"); else if (e.error !== "aborted" && e.error !== "no-speech") toast("音声入力エラー: " + e.error); };
