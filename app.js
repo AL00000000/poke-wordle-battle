@@ -14,6 +14,7 @@
   const NAMES = window.PW_NAMES || [];
   const NAME_SET = new Set(NAMES.map((x) => x[1]));
   const GENS = [[1, 151], [152, 251], [252, 386], [387, 493], [494, 649], [650, 721], [722, 809], [810, 905], [906, 1025]];
+  const CHOICES = { target: [1, 2, 3, 4, 5, 7, 10], maxGuesses: [6, 8, 10, 12, 15, 20], turnSec: [30, 45, 60, 90, 120, 0] };
   const DEFAULTS = { target: 5, maxGuesses: 10, turnSec: 60, gens: GENS.map((_, i) => i) };
   const RULES = (s = DEFAULTS) => [
     `全員が同じ盤面を見て、同じ答え（5文字のポケモン）を当てる。回答回数は全員合わせて${s.maxGuesses}回まで。`,
@@ -57,7 +58,10 @@
 
   // ---------- 進行 ----------
   function loadSettings() {
-    try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS.settings) || "{}") }; } catch { return { ...DEFAULTS }; }
+    let s; try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS.settings) || "{}") }; } catch { s = { ...DEFAULTS }; }
+    // 選択肢にない値（古い保存など）は既定に戻す
+    for (const k of ["target", "maxGuesses", "turnSec"]) if (!CHOICES[k].includes(s[k])) s[k] = DEFAULTS[k];
+    return s;
   }
   function makeState() {
     return { seq: 0, phase: "setup", players: {}, order: [], settings: loadSettings(), round: 0, starter: -1, turn: 0, turnAt: 0, guesses: [], reveal: null, roundWinner: null, champion: null, history: [] };
@@ -391,12 +395,22 @@
     if (mode !== "local") {
       const url = location.origin + location.pathname + "?r=" + roomCode;
       $("#roomInfo").innerHTML = `部屋コード <code>${roomCode}</code> <button id="btnCopyUrl">招待URLをコピー</button>`;
-      $("#btnCopyUrl").onclick = () => { navigator.clipboard.writeText(url); toast("コピーしました"); };
+      $("#btnCopyUrl").onclick = () => copyInvite();
       history.replaceState(null, "", "?r=" + roomCode);
     } else $("#roomInfo").textContent = "この端末だけで遊んでいます";
     render();
   }
 
+  function inviteUrl() { return location.origin + location.pathname + "?r=" + roomCode; }
+  async function copyInvite() {
+    const url = inviteUrl();
+    try { await navigator.clipboard.writeText(url); toast("招待URLをコピーしました"); }
+    catch { // クリップボードが使えないブラウザ向け
+      const ta = document.createElement("textarea"); ta.value = url; document.body.appendChild(ta); ta.select();
+      const ok = document.execCommand("copy"); ta.remove();
+      toast(ok ? "招待URLをコピーしました" : "コピーできませんでした。URLを長押しでコピーしてください");
+    }
+  }
   let lastKey = "";
   function render() {
     if (!state) return;
@@ -473,7 +487,9 @@
     const w = watchers.map((pid) => `<li>${esc(s.players[pid].name)} ${(host || pid === myPid) && s.order.length < MAX_SEATS ? `<button data-sit="${pid}">座る</button>` : ""}</li>`).join("");
     $("#setupSeats").innerHTML = `<h3>席（最大4人・この順で回答）</h3><ol class="seat-list">${seats || "<li>まだ誰もいません</li>"}</ol>` +
       (mode !== "local" && watchers.length ? `<h3>観戦</h3><ul class="seat-list">${w}</ul>` : "") +
-      (mode === "host" ? `<p class="hint">招待URLを送ると、開いた人が空いている席に座ります。</p>` : "");
+      (mode !== "local" ? `<div class="invite"><h3>招待URL</h3><div class="invite-row"><input id="inviteUrl" readonly value="${esc(inviteUrl())}"><button id="btnInviteCopy" class="blue">コピー</button>${navigator.share ? `<button id="btnInviteShare">共有</button>` : ""}</div><p class="hint">このURLを送ると、開いた人が空いている席に座ります（部屋コード <b>${roomCode}</b> を「入る」に入れても可）。</p></div>` : "");
+    if ($("#btnInviteCopy")) { $("#btnInviteCopy").onclick = copyInvite; $("#inviteUrl").onclick = (e) => e.target.select(); }
+    if ($("#btnInviteShare")) $("#btnInviteShare").onclick = () => navigator.share({ title: "ポケモン5文字ワードル対戦", text: "部屋に入ってね", url: inviteUrl() }).catch(() => {});
     $("#setupSeats").querySelectorAll("[data-mv]").forEach((b) => (b.onclick = () => act({ type: "move", pid: b.dataset.mv, dir: Number(b.dataset.d) })));
     $("#setupSeats").querySelectorAll("[data-stand]").forEach((b) => (b.onclick = () => act({ type: "stand", pid: b.dataset.stand })));
     $("#setupSeats").querySelectorAll("[data-sit]").forEach((b) => (b.onclick = () => act({ type: "sit", pid: b.dataset.sit })));
@@ -481,9 +497,9 @@
     // 設定
     const st = s.settings;
     const fill = (sel, vals, cur, fmt) => { sel.innerHTML = vals.map((v) => `<option value="${v}" ${v === cur ? "selected" : ""}>${fmt(v)}</option>`).join(""); sel.disabled = !host; };
-    fill($("#setTarget"), [1, 2, 3, 4, 5, 7, 10], st.target, (v) => v + "ポイント");
-    fill($("#setMax"), [6, 8, 10, 12, 15, 20], st.maxGuesses, (v) => v + "回");
-    fill($("#setSec"), [30, 45, 60, 90, 120, 0], st.turnSec, (v) => (v ? v + "秒" : "なし"));
+    fill($("#setTarget"), CHOICES.target, st.target, (v) => v + "ポイント");
+    fill($("#setMax"), CHOICES.maxGuesses, st.maxGuesses, (v) => v + "回");
+    fill($("#setSec"), CHOICES.turnSec, st.turnSec, (v) => (v ? v + "秒" : "なし"));
     $("#setGens").innerHTML = GENS.map((_, i) => `<label><input type="checkbox" data-gen="${i}" ${st.gens.includes(i) ? "checked" : ""} ${host ? "" : "disabled"}>${i + 1}</label>`).join("") +
       ` <small>（${answerPool(st.gens).length}匹から出題。回答はどの世代の名前でも可）</small>`;
     $("#setGens").querySelectorAll("[data-gen]").forEach((c) => (c.onchange = () => {
