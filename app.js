@@ -14,7 +14,7 @@
   const NAMES = window.PW_NAMES || [];
   const NAME_SET = new Set(NAMES.map((x) => x[1]));
   const GENS = [[1, 151], [152, 251], [252, 386], [387, 493], [494, 649], [650, 721], [722, 809], [810, 905], [906, 1025]];
-  const CHOICES = { target: [1, 2, 3, 4, 5, 7, 10], maxGuesses: [6, 8, 10, 12, 15, 20], turnSec: [30, 45, 60, 90, 120, 0] };
+  const CHOICES = { target: [1, 2, 3, 4, 5, 7, 10], maxGuesses: [6, 8, 10, 12, 15, 20] };
   const DEFAULTS = { target: 5, maxGuesses: 10, turnSec: 60, gens: GENS.map((_, i) => i) };
   const RULES = (s = DEFAULTS) => [
     `全員が同じ盤面を見て、同じ答え（5文字のポケモン）を当てる。回答回数は全員合わせて${s.maxGuesses}回まで。`,
@@ -60,7 +60,8 @@
   function loadSettings() {
     let s; try { s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(LS.settings) || "{}") }; } catch { s = { ...DEFAULTS }; }
     // 選択肢にない値（古い保存など）は既定に戻す
-    for (const k of ["target", "maxGuesses", "turnSec"]) if (!CHOICES[k].includes(s[k])) s[k] = DEFAULTS[k];
+    for (const k of ["target", "maxGuesses"]) if (!CHOICES[k].includes(s[k])) s[k] = DEFAULTS[k];
+    s.turnSec = DEFAULTS.turnSec; // 持ち時間は60秒固定（本人の指示で設定をなくした）
     return s;
   }
   function makeState() {
@@ -141,7 +142,7 @@
       }
       case "settings": {
         if (!host || s.phase !== "setup") return { ok: false };
-        const v = a.settings || {};
+        const v = { ...(a.settings || {}) }; delete v.turnSec;
         s.settings = { ...s.settings, ...v };
         localStorage.setItem(LS.settings, JSON.stringify(s.settings));
         return { ok: true };
@@ -499,7 +500,6 @@
     const fill = (sel, vals, cur, fmt) => { sel.innerHTML = vals.map((v) => `<option value="${v}" ${v === cur ? "selected" : ""}>${fmt(v)}</option>`).join(""); sel.disabled = !host; };
     fill($("#setTarget"), CHOICES.target, st.target, (v) => v + "ポイント");
     fill($("#setMax"), CHOICES.maxGuesses, st.maxGuesses, (v) => v + "回");
-    fill($("#setSec"), CHOICES.turnSec, st.turnSec, (v) => (v ? v + "秒" : "なし"));
     $("#setGens").innerHTML = GENS.map((_, i) => `<label><input type="checkbox" data-gen="${i}" ${st.gens.includes(i) ? "checked" : ""} ${host ? "" : "disabled"}>${i + 1}</label>`).join("") +
       ` <small>（${answerPool(st.gens).length}匹から出題。回答はどの世代の名前でも可）</small>`;
     $("#setGens").querySelectorAll("[data-gen]").forEach((c) => (c.onchange = () => {
@@ -632,7 +632,6 @@
     $("#btnStart").onclick = () => act({ type: "start" });
     $("#setTarget").onchange = (e) => act({ type: "settings", settings: { target: Number(e.target.value) } });
     $("#setMax").onchange = (e) => act({ type: "settings", settings: { maxGuesses: Number(e.target.value) } });
-    $("#setSec").onchange = (e) => act({ type: "settings", settings: { turnSec: Number(e.target.value) } });
     $("#btnGuess").onclick = submit;
     $("#btnPass").onclick = () => { if (canInput() && confirm("パスしますか？（1回分を消費します）")) act({ type: "pass" }); };
     $("#guessInput").addEventListener("input", onInputChange);
