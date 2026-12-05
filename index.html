@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ポケモン5文字ワードル対戦</title>
+<link rel="stylesheet" href="style.css?v=20261206a">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+</head>
+<body>
+
+<!-- ロビー -->
+<section id="lobby" class="screen">
+  <div class="card lobby-card">
+    <h1>ポケモン5文字ワードル対戦</h1>
+    <p class="sub">全員で同じ盤面を見て、同じ5文字のポケモンを当てる。先に5ポイントで優勝。</p>
+    <label class="name-row">名前 <input id="nameInput" maxlength="12" placeholder="なまえ"></label>
+    <div class="lobby-buttons">
+      <button id="btnCreate" class="big green">部屋を作る</button>
+      <div class="join-row">
+        <input id="joinCode" maxlength="6" placeholder="部屋コード">
+        <button id="btnJoin" class="big blue">入る</button>
+      </div>
+      <button id="btnLocal" class="big gray">この端末だけで遊ぶ（交代で入力）</button>
+    </div>
+    <p id="lobbyMsg" class="msg"></p>
+    <details class="rules" open>
+      <summary>ルール</summary>
+      <ul id="rulesList"></ul>
+    </details>
+  </div>
+</section>
+
+<!-- ゲーム -->
+<section id="game" class="screen hidden">
+  <header class="topbar">
+    <div class="brand">ポケモン5文字ワードル対戦</div>
+    <div id="roomInfo" class="room-info"></div>
+    <div class="top-actions">
+      <button id="btnRules">ルール</button>
+      <button id="btnNew" class="hidden">新しいゲーム</button>
+    </div>
+  </header>
+
+  <div id="seats" class="seats"></div>
+  <div id="status" class="status"></div>
+
+  <!-- 待合（ゲーム開始前） -->
+  <div id="setup" class="card setup hidden">
+    <div id="setupSeats"></div>
+    <div id="localAdd" class="local-add hidden">
+      <input id="localName" maxlength="12" placeholder="プレイヤー名">
+      <button id="btnLocalAdd">追加</button>
+    </div>
+    <div id="settings" class="settings">
+      <label>優勝ポイント <select id="setTarget"></select></label>
+      <label>1問の回答回数（全員合計） <select id="setMax"></select></label>
+      <label>持ち時間（1人） <select id="setSec"></select></label>
+      <div class="gens"><span>出題する世代</span><span id="setGens"></span></div>
+    </div>
+    <button id="btnStart" class="big green">ゲーム開始</button>
+    <p id="setupMsg" class="msg"></p>
+  </div>
+
+  <main id="play" class="play hidden">
+    <div id="result" class="card result hidden"></div>
+    <div id="board" class="board"></div>
+    <div id="inputArea" class="input-area">
+      <div class="input-row">
+        <input id="guessInput" autocomplete="off" placeholder="ポケモン名（ひらがなでも可）">
+        <button id="btnGuess" class="green">回答</button>
+        <button id="btnPass" class="gray">パス</button>
+      </div>
+      <div id="cands" class="cands"></div>
+      <div id="kbd" class="kbd"></div>
+    </div>
+  </main>
+</section>
+
+<div id="rulesDlg" class="dlg hidden"><div class="card"><h2>ルール</h2><ul id="rulesList2"></ul><button id="btnRulesClose">閉じる</button></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="names.js?v=20261206a"></script>
+<script src="app.js?v=20261206a"></script>
+</body>
+</html>
