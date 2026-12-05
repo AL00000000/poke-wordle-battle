@@ -128,3 +128,7 @@ input, select { font: inherit; padding: 7px 10px; border: 1px solid var(--line);
 .invite-row input { flex: 1; min-width: 0; font-size: .9rem; }
 
 #btnMic.on { background: #c0392b; color: #fff; border-color: #c0392b; }
+
+.name-card h2 { font-size: 1.05rem; margin: 0 0 10px; }
+.name-card input { width: 100%; font-size: 1.1rem; }
+.dlg-btns { display: flex; gap: 8px; margin-top: 12px; justify-content: flex-end; }

@@ -16,7 +16,7 @@
   const GENS = [[1, 151], [152, 251], [252, 386], [387, 493], [494, 649], [650, 721], [722, 809], [810, 905], [906, 1025]];
   // mode: "coop"（協力・既定）| "versus"（対戦）
   const CHOICES = { mode: ["coop", "versus"], target: [1, 2, 3, 4, 5, 7, 10], rounds: [3, 5, 10, 20], maxGuesses: [6, 8, 10, 12, 15, 20] };
-  const DEFAULTS = { mode: "coop", target: 5, rounds: 5, maxGuesses: 10, turnSec: 60, gens: GENS.map((_, i) => i) };
+  const DEFAULTS = { evade: false, mode: "coop", target: 5, rounds: 5, maxGuesses: 10, turnSec: 60, gens: GENS.map((_, i) => i) };
   const isCoop = (s) => (s.settings || s).mode !== "versus";
   const RULES = (s = DEFAULTS) => [
     isCoop(s) ? `【協力モード】全員で1チーム。同じ答え（5文字のポケモン）を順番に回答して当てる。${s.rounds}問のうち何問クリアできるかに挑戦。`
@@ -24,6 +24,7 @@
     `回答回数は全員合わせて${s.maxGuesses}回まで。制限時間は1人${s.turnSec}秒。パス・時間切れも1回分を消費。`,
     ...(isCoop(s) ? [`誰かが${s.maxGuesses}回以内に当てればクリア。当てられなければクリアならずで次の問題へ。`]
       : [`正解した人に1ポイント。先に${s.target}ポイント獲得した人の優勝。`, "誰も当てられなかった場合は、得点なしで次の問題へ。"]),
+    ...(s.evade ? ["【回避モード】お題は決まっていない。回答されるたびに、それまでの色と矛盾しない範囲で、できるだけ当たりの少ない別のポケモンへお題が逃げる。偶然の正解は無いので、絞り込んで最後の1匹に追い詰める。"] : []),
     "小さい文字や「ー」も1文字。ニドラン♀・♂、ポリゴン2・Zも対象。濁点・半濁点のある字は別の字（ガとカは別）。",
     "回答は5文字のポケモン名だけ。色の意味：緑＝場所も合っている／黄＝答えに入っているが場所が違う／灰＝入っていない。",
     ...(isCoop(s) ? ["★次の人が絞り込めるように、まだ出ていない字を多く含む名前を出すのも作戦。"]
@@ -78,12 +79,29 @@
     if (!cand.length) { secret.used = []; cand = pool; }
     secret.answer = cand[Math.floor(Math.random() * cand.length)];
     secret.used.push(secret.answer);
+    secret.cands = s.settings.evade ? pool.slice() : null; // 回避モード：まだお題になりうる名前
     s.round++;
     s.starter = (s.starter + 1) % s.order.length;
     s.turn = s.starter; s.turnAt = Date.now();
     s.guesses = []; s.reveal = null; s.roundWinner = null; s.phase = "play";
   }
+  /** 回避モード：回答 w に対して、残る候補が一番多くなる色の並びを選び、お題をそこへ逃がす。
+   *  同数なら緑・黄の少ない並び（ヒントの少ない方）。全部緑は、候補が w だけになったときしか選ばない。 */
+  function evade(w) {
+    const groups = new Map();
+    secret.cands.forEach((c) => { const m = judge(w, c); if (!groups.has(m)) groups.set(m, []); groups.get(m).push(c); });
+    const hint = (m) => [...m].reduce((a, x) => a + (x === "g" ? 2 : x === "y" ? 1 : 0), 0);
+    let best = null;
+    for (const [m, list] of groups) {
+      if (m === "ggggg" && groups.size > 1) continue;
+      if (!best || list.length > best[1].length || (list.length === best[1].length && hint(m) < hint(best[0]))) best = [m, list];
+    }
+    secret.cands = best[1];
+    secret.answer = best[1][Math.floor(Math.random() * best[1].length)];
+    return best[0];
+  }
   function endRound(s, winnerPid) {
+    s.left = secret.cands && !winnerPid ? secret.cands.length : null; // 回避モードで当てられなかったとき、残っていた候補の数
     s.reveal = secret.answer; s.roundWinner = winnerPid || null; s.phase = "result";
     s.history.push({ round: s.round, answer: secret.answer, winner: winnerPid ? s.players[winnerPid]?.name : null, used: s.guesses.length });
     if (winnerPid) s.players[winnerPid].score = (s.players[winnerPid].score || 0) + 1;
@@ -108,7 +126,7 @@
         if (!NAME_SET.has(w)) return { ok: false, error: `「${w}」は5文字のポケモン名にありません` };
         if (s.guesses.some((g) => g.word === w)) return { ok: false, error: `「${w}」はもう出ています` };
         const who = s.order[s.turn];
-        const marks = judge(w, secret.answer);
+        const marks = secret.cands ? evade(w) : judge(w, secret.answer);
         s.guesses.push({ pid: who, name: s.players[who].name, word: w, marks });
         if (marks === "ggggg") endRound(s, who); else nextTurn(s);
         return { ok: true, marks };
@@ -139,7 +157,7 @@
       }
       case "reset": {
         if (!host) return { ok: false, error: "部屋を作った人だけができます" };
-        s.phase = "setup"; s.guesses = []; s.reveal = null; s.champion = null; s.round = 0;
+        s.phase = "setup"; s.guesses = []; s.left = null; s.reveal = null; s.champion = null; s.round = 0;
         Object.values(s.players).forEach((p) => { p.score = 0; });
         return { ok: true };
       }
@@ -168,6 +186,16 @@
         const i = s.order.indexOf(a.pid), j = i + (a.dir || 0);
         if (i < 0 || j < 0 || j >= s.order.length) return { ok: false };
         [s.order[i], s.order[j]] = [s.order[j], s.order[i]];
+        return { ok: true };
+      }
+      case "rename": {
+        const target = a.pid && (host || mode === "local") ? a.pid : pid;
+        const name = String(a.name || "").trim().slice(0, 12);
+        if (!s.players[target]) return { ok: false };
+        if (!name) return { ok: false, error: "名前を入れてください" };
+        if (Object.entries(s.players).some(([id, p]) => id !== target && p.name === name)) return { ok: false, error: `「${name}」はもう使われています` };
+        s.players[target].name = name;
+        s.guesses.forEach((g) => { if (g.pid === target) g.name = name; });
         return { ok: true };
       }
       case "addLocal": {
@@ -462,6 +490,7 @@
     $("#lobby").classList.add("hidden");
     $("#game").classList.remove("hidden");
     $("#btnNew").classList.toggle("hidden", mode === "client");
+    $("#btnRename").classList.toggle("hidden", mode === "local");
     if (mode !== "local") {
       const url = location.origin + location.pathname + "?r=" + roomCode;
       $("#roomInfo").innerHTML = `部屋コード <code>${roomCode}</code> <button id="btnCopyUrl">招待URLをコピー</button>`;
@@ -533,7 +562,7 @@
     if (s.phase === "setup") { el.textContent = mode === "client" ? "部屋を作った人が開始するのを待っています" : "席と設定を決めて「ゲーム開始」"; return; }
     const used = s.guesses.length, max = s.settings.maxGuesses;
     const cleared = s.history.filter((x) => x.winner).length;
-    let t = isCoop(s) ? `協力　第${s.round}/${s.settings.rounds}問　クリア ${cleared}　回答 ${used}/${max}` : `第${s.round}問　回答 ${used}/${max}`;
+    let t = (s.settings.evade ? "回避　" : "") + (isCoop(s) ? `協力　第${s.round}/${s.settings.rounds}問　クリア ${cleared}　回答 ${used}/${max}` : `第${s.round}問　回答 ${used}/${max}`);
     if (s.phase === "play") {
       const who = s.players[s.order[s.turn]]?.name || "?";
       const left = timeLeft();
@@ -556,7 +585,8 @@
       const p = s.players[pid];
       const ctrl = host ? `<button data-mv="${pid}" data-d="-1" ${i ? "" : "disabled"}>↑</button><button data-mv="${pid}" data-d="1" ${i < s.order.length - 1 ? "" : "disabled"}>↓</button>` : "";
       const out = (host || pid === myPid) ? `<button data-stand="${pid}">${mode === "local" ? "削除" : "席を立つ"}</button>` : "";
-      return `<li><span class="no">${i + 1}</span>${esc(p.name)}${p.online === false ? "（切断）" : ""} ${ctrl}${out}</li>`;
+      const rn = mode === "local" ? `<button data-rn="${pid}">名前</button>` : "";
+      return `<li><span class="no">${i + 1}</span>${esc(p.name)}${p.online === false ? "（切断）" : ""} ${ctrl}${rn}${out}</li>`;
     }).join("");
     const watchers = Object.keys(s.players).filter((p) => !s.order.includes(p));
     const w = watchers.map((pid) => `<li>${esc(s.players[pid].name)} ${(host || pid === myPid) && s.order.length < MAX_SEATS ? `<button data-sit="${pid}">座る</button>` : ""}</li>`).join("");
@@ -566,12 +596,14 @@
     if ($("#btnInviteCopy")) { $("#btnInviteCopy").onclick = copyInvite; $("#inviteUrl").onclick = (e) => e.target.select(); }
     if ($("#btnInviteShare")) $("#btnInviteShare").onclick = () => navigator.share({ title: "ポケモン5文字ワードル対戦", text: "部屋に入ってね", url: inviteUrl() }).catch(() => {});
     $("#setupSeats").querySelectorAll("[data-mv]").forEach((b) => (b.onclick = () => act({ type: "move", pid: b.dataset.mv, dir: Number(b.dataset.d) })));
+    $("#setupSeats").querySelectorAll("[data-rn]").forEach((b) => (b.onclick = () => askName("新しい名前", "変える", (n) => act({ type: "rename", pid: b.dataset.rn, name: n }), null, s.players[b.dataset.rn].name)));
     $("#setupSeats").querySelectorAll("[data-stand]").forEach((b) => (b.onclick = () => act({ type: "stand", pid: b.dataset.stand })));
     $("#setupSeats").querySelectorAll("[data-sit]").forEach((b) => (b.onclick = () => act({ type: "sit", pid: b.dataset.sit })));
     $("#localAdd").classList.toggle("hidden", mode !== "local" || s.order.length >= MAX_SEATS);
     // 設定
     const st = s.settings;
     const fill = (sel, vals, cur, fmt) => { sel.innerHTML = vals.map((v) => `<option value="${v}" ${v === cur ? "selected" : ""}>${fmt(v)}</option>`).join(""); sel.disabled = !host; };
+    $("#setEvade").checked = !!st.evade; $("#setEvade").disabled = !host;
     fill($("#setMode"), CHOICES.mode, st.mode, (v) => (v === "coop" ? "協力（全員で当てる）" : "対戦（先にポイントを取る）"));
     fill($("#setTarget"), CHOICES.target, st.target, (v) => v + "ポイント");
     fill($("#setRounds"), CHOICES.rounds, st.rounds, (v) => v + "問");
@@ -616,7 +648,7 @@
     if (s.phase !== "result" && s.phase !== "over") { el.classList.add("hidden"); return; }
     el.classList.remove("hidden");
     const w = s.roundWinner ? s.players[s.roundWinner]?.name : null;
-    let h = `<div class="ans">正解は <b>${esc(s.reveal || "?")}</b></div>`;
+    let h = s.left > 1 ? `<div class="ans">逃げ切られました。残っていた候補は <b>${s.left}匹</b>（たとえば ${esc(s.reveal)}）</div>` : `<div class="ans">正解は <b>${esc(s.reveal || "?")}</b></div>`;
     if (isCoop(s)) h += `<div>${w ? `🎉 クリア！（${esc(w)} さんが${s.guesses.length}回目で正解）` : "クリアならず…"}</div>`;
     else h += `<div>${w ? `${esc(w)} さんが正解！ +1ポイント` : "誰も当てられませんでした（得点なし）"}</div>`;
     if (s.phase === "over" && isCoop(s)) {
@@ -741,18 +773,55 @@
     } catch {}
   }
 
+  // ---------- 名前の入力 ----------
+  /** 名前を聞くダイアログ。決定で onOk(名前)、やめるで onCancel */
+  function askName(title, okText, onOk, onCancel, initial) {
+    $("#nameDlgTitle").textContent = title;
+    $("#btnNameOk").textContent = okText;
+    const inp = $("#nameDlgInput");
+    inp.value = initial != null ? initial : ($("#nameInput").value || localStorage.getItem(LS.name) || "");
+    $("#nameDlg").classList.remove("hidden");
+    setTimeout(() => { inp.focus(); inp.select(); }, 0);
+    const close = () => $("#nameDlg").classList.add("hidden");
+    $("#btnNameOk").onclick = () => {
+      const n = inp.value.trim().slice(0, 12);
+      if (!n) return toast("名前を入れてください");
+      close(); onOk(n);
+    };
+    $("#btnNameCancel").onclick = () => { close(); onCancel && onCancel(); };
+    inp.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) $("#btnNameOk").click(); };
+  }
+  function joinWithName(code) {
+    code = String(code || "").trim().toUpperCase();
+    if (!code) return lobbyMsg("部屋コードを入れてください");
+    askName(`部屋 ${code} に入ります。名前を入れてください`, "入る", (n) => {
+      $("#nameInput").value = n; localStorage.setItem(LS.name, n);
+      startClient(code);
+    }, () => lobbyMsg("名前を入れて「入る」を押してください"));
+  }
+  function renameMe() {
+    if (mode === "local") return toast("この端末だけのときは、開始前の席の一覧から名前を変えられます");
+    const cur = state.players[myPid]?.name || myName();
+    askName("新しい名前", "変える", (n) => {
+      $("#nameInput").value = n; localStorage.setItem(LS.name, n);
+      act({ type: "rename", name: n });
+    }, null, cur);
+  }
+
   // ---------- 起動 ----------
   function init() {
     const rl = RULES().map((r) => `<li>${esc(r)}</li>`).join("");
     $("#rulesList").innerHTML = rl;
     $("#nameInput").value = localStorage.getItem(LS.name) || "";
     $("#btnCreate").onclick = () => startHost();
-    $("#btnJoin").onclick = () => startClient($("#joinCode").value);
-    $("#joinCode").onkeydown = (e) => { if (e.key === "Enter") startClient($("#joinCode").value); };
+    $("#btnJoin").onclick = () => joinWithName($("#joinCode").value);
+    $("#joinCode").onkeydown = (e) => { if (e.key === "Enter") joinWithName($("#joinCode").value); };
+    $("#btnRename").onclick = renameMe;
     $("#btnLocal").onclick = () => startLocal();
     $("#btnLocalAdd").onclick = () => { if (act({ type: "addLocal", name: $("#localName").value }).ok) { $("#localName").value = ""; $("#localName").focus(); } };
     $("#localName").onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) $("#btnLocalAdd").click(); };
     $("#btnStart").onclick = () => act({ type: "start" });
+    $("#setEvade").onchange = (e) => act({ type: "settings", settings: { evade: e.target.checked } });
     $("#setMode").onchange = (e) => act({ type: "settings", settings: { mode: e.target.value } });
     $("#setRounds").onchange = (e) => act({ type: "settings", settings: { rounds: Number(e.target.value) } });
     $("#setTarget").onchange = (e) => act({ type: "settings", settings: { target: Number(e.target.value) } });
@@ -774,8 +843,10 @@
     }
     if (r) {
       $("#joinCode").value = r;
-      if (!$("#nameInput").value) { const n = prompt("名前を入れてください"); if (n) $("#nameInput").value = n.trim().slice(0, 12); }
-      startClient(r);
+      // 新しい版への読み込み直しで戻ってきたときは聞かずにそのまま入る
+      const rejoin = JSON.parse(sessionStorage.getItem(REJOIN) || "null");
+      if (rejoin && rejoin.code === r.toUpperCase()) startClient(r);
+      else joinWithName(r);
     }
   }
   init();
